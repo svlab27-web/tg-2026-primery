@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Как вы спите? Квиз Анны</title>
+<!-- Скрипт Telegram подключаем первым, до остальных (требование документации) -->
+<script src="https://telegram.org/js/telegram-web-app.js?65"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  /* Палитра 1 «Графит + один красный»: яркий цвет значит одно, приоритет */
+  :root{
+    --accent:#C0392B; --accent-bg:#FBE9E7;
+    --ink:#1F2A44; --ink-2:#3F4C6B; --muted:#5B6B8C;
+    --line:#C9D1E0; --card:#F1F3F8; --bg:#FFFFFF;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.45 Onest,system-ui,sans-serif}
+  main{max-width:520px;margin:0 auto;padding:20px 18px calc(24px + env(safe-area-inset-bottom))}
+  .kicker{font-weight:600;font-size:13px;color:var(--muted);letter-spacing:.02em;text-transform:uppercase;margin:0 0 6px}
+  h1{font-weight:700;font-size:24px;line-height:1.2;margin:0 0 10px}
+  p{margin:0 0 12px;color:var(--ink-2)}
+  .progress{display:flex;gap:6px;margin:0 0 18px}
+  .progress span{flex:1;height:4px;border-radius:2px;background:var(--line)}
+  .progress span.on{background:var(--ink)}
+  .opt{display:block;width:100%;text-align:left;font:inherit;color:var(--ink);background:var(--card);
+       border:1.5px solid transparent;border-radius:12px;padding:14px 16px;margin:0 0 10px;cursor:pointer}
+  .opt.sel{border-color:var(--ink);background:#E8ECF3}
+  .result{border-left:4px solid var(--accent);background:var(--accent-bg);border-radius:0 12px 12px 0;padding:14px 16px;margin:0 0 14px}
+  .result b{color:var(--accent)}
+  .quote{border:1.5px dashed var(--line);border-radius:12px;padding:12px 14px;margin:0 0 14px;color:var(--ink-2)}
+  .note{font-size:13px;color:var(--muted)}
+  /* Кнопки страницы: нужны только вне Telegram (в браузере). В Telegram их заменяют нижние кнопки клиента */
+  .web-btns{display:flex;gap:10px;margin-top:18px}
+  .web-btns button{flex:1;font:600 16px Onest,sans-serif;border-radius:12px;padding:14px;border:0;cursor:pointer}
+  .btn-main{background:var(--ink);color:#fff}
+  .btn-main:disabled{opacity:.4}
+  .btn-2{background:var(--card);color:var(--ink)}
+  .in-tg .web-btns{display:none}
+  .hidden{display:none}
+  .chip{display:inline-block;font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:2px 10px;margin:0 6px 6px 0}
+</style>
+</head>
+<body>
+<main id="app"></main>
+
+<script>
+/* Пример 1. Классическое мини-приложение Telegram (декабрь 2026).
+   Что показывает:
+   - нижние кнопки Telegram (MainButton и SecondaryButton) вместо кнопок на странице;
+   - значок-эмодзи на нижней кнопке (Bot API 9.5, icon_custom_emoji_id), если передан ?emoji=<id>;
+   - кнопку «Назад» Telegram и лёгкую вибрацию (HapticFeedback);
+   - сохранение результата в облаке Telegram (CloudStorage): вернулся, увидел прошлый результат;
+   - «Поделиться в чат» через WebApp.requestChat (Bot API 9.6), если бот передал ?share=<id> от savePreparedKeyboardButton;
+   - предложение добавить приложение на главный экран телефона (addToHomeScreen).
+   Вне Telegram всё работает как обычная страница со своими кнопками. */
+
+const tg = window.Telegram && window.Telegram.WebApp;
+const inTG = !!(tg && tg.initData);           // initData пустая, если страницу открыли просто в браузере
+const params = new URLSearchParams(location.search);
+const EMOJI = params.get('emoji') || '';      // id кастомного эмодзи для значка на кнопке (необязательно)
+const SHARE_ID = params.get('share') || '';   // id подготовленной кнопки от бота (необязательно)
+
+// Вопросы. «weight» — насколько ответ тревожный: результат считаем по самому тревожному ответу, а не по среднему
+const QUESTIONS = [
+  { q: 'Как быстро вы засыпаете?', a: [
+    { t: 'За 10–15 минут', w: 0 },
+    { t: 'Минут за 30–40, мысли крутятся в голове', w: 1 },
+    { t: 'Больше часа, иногда до утра', w: 2 } ] },
+  { q: 'Просыпаетесь ли вы ночью?', a: [
+    { t: 'Почти никогда', w: 0 },
+    { t: 'Раз-другой, потом засыпаю', w: 1 },
+    { t: 'Просыпаюсь и долго не могу уснуть', w: 2 } ] },
+  { q: 'Как вы чувствуете себя утром?', a: [
+    { t: 'Бодро, есть силы', w: 0 },
+    { t: 'Нормально, но хочется ещё поспать', w: 1 },
+    { t: 'Разбито, сил нет с самого утра', w: 2 } ] },
+  { q: 'Что мешает уснуть чаще всего?', a: [
+    { t: 'Ничего особенного', w: 0 },
+    { t: 'Телефон, сериалы, дела', w: 1 },
+    { t: 'Тревожные мысли о завтрашнем дне', w: 2 } ] }
+];
+
+const RESULTS = [
+  { title: 'Сон в порядке', text: 'Вы засыпаете и отдыхаете без больших трудностей. Берегите режим: он у вас уже работает.' },
+  { title: 'Сон сбивается', text: 'Сон есть, но он не даёт полного отдыха. Часто помогают небольшие вечерние привычки.' },
+  { title: 'Начать стоит со сна', text: 'Сейчас сон забирает у вас силы, а не возвращает их. Этим Анна и занимается на встрече.' }
+];
+
+let step = -1;          // -1 — заставка, 0..3 — вопросы, 4 — результат
+const answers = [];
+
+const $app = document.getElementById('app');
+if (inTG) document.body.classList.add('in-tg');
+
+/* ---------- Настройка Telegram ---------- */
+if (inTG) {
+  tg.ready();
+  tg.expand();
+  try { tg.setHeaderColor('#FFFFFF'); tg.setBackgroundColor('#FFFFFF'); tg.setBottomBarColor && tg.setBottomBarColor('#FFFFFF'); } catch (e) {}
+  tg.MainButton.onClick(onMain);
+  tg.SecondaryButton && tg.SecondaryButton.onClick(onSecond);
+  tg.BackButton.onClick(onBack);
+}
+
+function haptic(kind) { if (inTG && tg.HapticFeedback) tg.HapticFeedback.selectionChanged(); }
+
+// Нижняя кнопка Telegram; на странице вне Telegram — обычная кнопка
+function setMain(text, active, withIcon) {
+  const p = { text, is_visible: true, is_active: active, color: '#1F2A44', text_color: '#FFFFFF' };
+  if (withIcon && EMOJI && tg && tg.isVersionAtLeast && tg.isVersionAtLeast('9.5')) p.icon_custom_emoji_id = EMOJI;
+  if (inTG) tg.MainButton.setParams(p);
+  const b = document.getElementById('webMain');
+  if (b) { b.textContent = text; b.disabled = !active; }
+}
+function setSecond(text) {
+  if (inTG && tg.SecondaryButton) {
+    if (text) tg.SecondaryButton.setParams({ text, is_visible: true, position: 'top' });
+    else tg.SecondaryButton.hide();
+  }
+  const b = document.getElementById('webSecond');
+  if (b) { b.textContent = text || ''; b.classList.toggle('hidden', !text); }
+}
+
+/* ---------- Облако Telegram: прошлый результат ---------- */
+function cloudGet(key) {
+  return new Promise(res => {
+    if (inTG && tg.CloudStorage) tg.CloudStorage.getItem(key, (err, v) => res(err ? null : v));
+    else res(localStorage.getItem(key));
+  });
+}
+function cloudSet(key, val) {
+  if (inTG && tg.CloudStorage) tg.CloudStorage.setItem(key, val);
+  else localStorage.setItem(key, val);
+}
+
+/* ---------- Экраны ---------- */
+function webButtons() {
+  return '<div class="web-btns"><button class="btn-2 hidden" id="webSecond" onclick="onSecond()"></button>' +
+         '<button class="btn-main" id="webMain" onclick="onMain()"></button></div>';
+}
+
+async function renderIntro() {
+  const last = await cloudGet('sleep_result');
+  const lastBlock = last && RESULTS[+last]
+    ? `<div class="quote">В прошлый раз: <b>${RESULTS[+last].title}</b>. Можно пройти ещё раз и сравнить.</div>` : '';
+  $app.innerHTML = `
+    <p class="kicker">Квиз Анны, гипнотерапевта</p>
+    <h1>Как вы спите?</h1>
+    <p>4 коротких вопроса, меньше минуты. В конце вы увидите, с чего стоит начать, чтобы сон снова давал силы.</p>
+    ${lastBlock}
+    <p class="note">Это не медицинская консультация. Квиз помогает заметить, как вы спите, и выбрать первый шаг.</p>
+    ${webButtons()}`;
+  setMain('Начать', true, true);
+  setSecond('');
+  if (inTG) tg.BackButton.hide();
+}
+
+function renderQuestion() {
+  const Q = QUESTIONS[step];
+  const bars = QUESTIONS.map((_, i) => `<span class="${i <= step ? 'on' : ''}"></span>`).join('');
+  $app.innerHTML = `
+    <div class="progress">${bars}</div>
+    <p class="kicker">Вопрос ${step + 1} из ${QUESTIONS.length}</p>
+    <h1>${Q.q}</h1>
+    ${Q.a.map((o, i) => `<button class="opt ${answers[step] === i ? 'sel' : ''}" onclick="pick(${i})">${o.t}</button>`).join('')}
+    ${webButtons()}`;
+  setMain(step === QUESTIONS.length - 1 ? 'Узнать результат' : 'Дальше', answers[step] !== undefined, false);
+  setSecond('');
+  if (inTG) tg.BackButton.show();
+}
+
+function resultIndex() {
+  // По самому тревожному ответу (правило наших квизов: результат по смыслу, не по среднему %)
+  return Math.max(...answers.map((a, i) => QUESTIONS[i].a[a].w));
+}
+
+function renderResult() {
+  const r = resultIndex();
+  const R = RESULTS[r];
+  // Фраза из ответа самого человека: самый тревожный ответ
+  let worst = 0;
+  answers.forEach((a, i) => { if (QUESTIONS[i].a[a].w > QUESTIONS[worst].a[answers[worst]].w) worst = i; });
+  const own = QUESTIONS[worst].a[answers[worst]].t;
+  cloudSet('sleep_result', String(r));
+  $app.innerHTML = `
+    <p class="kicker">Ваш результат</p>
+    <div class="result"><b>${R.title}</b><br>${R.text}</div>
+    ${r > 0 ? `<div class="quote">Вопрос: «${QUESTIONS[worst].q}»<br>Ваш ответ: «${own}»</div>` : ''}
+    <p>Анна разбирает такие ответы на бесплатной встрече: 20 минут, без обязательств.</p>
+    ${inTG ? '<span class="chip">Сохранено в Telegram</span>' : ''}
+    ${webButtons()}`;
+  setMain('Записаться на встречу', true, true);
+  setSecond(SHARE_ID ? 'Отправить в чат' : 'Пройти ещё раз');
+  if (inTG) {
+    tg.BackButton.show();
+    tg.HapticFeedback && tg.HapticFeedback.notificationOccurred('success');
+    // Предложить ярлык на главный экран (Bot API 8.0+), если ещё не добавлено
+    if (tg.checkHomeScreenStatus && tg.isVersionAtLeast('8.0')) {
+      tg.checkHomeScreenStatus(st => { if (st === 'missed') setTimeout(() => tg.addToHomeScreen(), 1200); });
+    }
+  }
+}
+
+function render() {
+  if (step < 0) renderIntro();
+  else if (step < QUESTIONS.length) renderQuestion();
+  else renderResult();
+  window.scrollTo(0, 0);
+}
+
+/* ---------- Действия ---------- */
+function pick(i) {
+  answers[step] = i;
+  haptic();
+  renderQuestion();
+}
+
+function onMain() {
+  if (step >= QUESTIONS.length) {
+    // Запись: в примере просто открываем чат с ботом эксперта; в живом продукте здесь ссылка записи
+    if (inTG) tg.showAlert('Здесь будет запись к Анне. В примере кнопка ничего не отправляет.');
+    else alert('Здесь будет запись к Анне. В примере кнопка ничего не отправляет.');
+    return;
+  }
+  if (step >= 0 && answers[step] === undefined) return;
+  step++;
+  render();
+}
+
+function onSecond() {
+  if (step < QUESTIONS.length) return;
+  if (SHARE_ID && inTG && tg.requestChat && tg.isVersionAtLeast('9.6')) {
+    // Bot API 9.6: окно выбора чата. id готовит бот методом savePreparedKeyboardButton
+    tg.requestChat(SHARE_ID, ok => { if (ok) tg.showAlert('Готово, отправлено.'); });
+    return;
+  }
+  answers.length = 0; step = -1; render();
+}
+
+function onBack() {
+  if (step <= 0) { step = -1; } else { step--; }
+  render();
+}
+
+render();
+</script>
+</body>
+</html>

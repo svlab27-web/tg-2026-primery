@@ -1,0 +1,38 @@
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.4 system-ui,sans-serif;color:var(--tg-theme-text-color)}
+#w{padding:12px}
+.k{font-size:12px;color:var(--tg-theme-hint-color);margin:0 0 4px}
+h3{margin:0 0 10px;font-size:16px}
+button{display:block;width:100%;text-align:left;font:inherit;color:var(--tg-theme-text-color);
+background:var(--tg-theme-secondary-bg-color);border:0;border-radius:10px;padding:10px 12px;margin:0 0 6px}
+.r{border-left:3px solid var(--tg-theme-accent-text-color);padding:6px 10px;margin:0 0 8px}
+.m{background:var(--tg-theme-button-color);color:var(--tg-theme-button-text-color);text-align:center}
+</style>
+<div id="w"></div>
+<script>
+var W=window.TelegramWidget,el=document.getElementById('w');
+var Q=[['Как быстро вы засыпаете?',['За 10–15 минут','За 30–40 минут','Больше часа']],
+['Просыпаетесь ли вы ночью?',['Почти никогда','Раз-другой','Да, и долго не сплю']],
+['Как вы чувствуете себя утром?',['Бодро','Хочется ещё поспать','Сил нет с утра']]];
+var R=['Сон в порядке. Берегите режим.','Сон сбивается. Помогут вечерние привычки.','Начать стоит со сна. Анна разберёт это на встрече.'];
+var a=[];try{a=JSON.parse(localStorage.getItem('a')||'[]')}catch(e){}
+function draw(){
+ var d=W&&W.chatData;
+ if(d!==undefined&&d!==null&&d!==''&&R[+d]){el.innerHTML='<p class="k">Результат</p><div class="r">'+R[+d]+'</div>';return}
+ if(a.length<Q.length){var q=Q[a.length],h='<p class="k">Вопрос '+(a.length+1)+' из '+Q.length+'</p><h3>'+q[0]+'</h3>';
+  q[1].forEach(function(t,i){h+='<button data-i="'+i+'">'+t+'</button>'});el.innerHTML=h;return}
+ el.innerHTML='<p class="k">Все ответы есть</p><button class="m" id="go">Узнать результат</button><p class="k" id="e"></p>';
+}
+el.addEventListener('click',function(ev){
+ var b=ev.target.closest('button');if(!b)return;
+ if(b.id==='go'){
+  var w=Math.max.apply(null,a);
+  W.request('r:'+w).then(function(){},function(er){document.getElementById('e').textContent='Не получилось ('+er.code+'), нажмите ещё раз'});
+  return}
+ a.push(+b.dataset.i);localStorage.setItem('a',JSON.stringify(a));
+ W.HapticFeedback&&W.HapticFeedback.selectionChanged();draw();
+});
+W.onEvent('chatDataChanged',draw);
+draw();W.ready();
+</script>
